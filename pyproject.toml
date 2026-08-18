@@ -1,6 +1,6 @@
 [project]
 name = "cfn-ci-helper"
-version = "2026.08.18.3"
+version = "2026.08.18.4"
 authors = [
     {name = "Chris Halbersma", email = "chris@halbersma.us" }
 ]
@@ -53,4 +53,4 @@ packages = ["cfnStack"]
 py-modules = ["deploy_cf"]
 
 [project.scripts]
-"deploy_cf.py" = "deploy_cf:main"
+deploy_cf = "deploy_cf:main"
