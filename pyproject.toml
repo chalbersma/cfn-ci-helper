@@ -1,6 +1,6 @@
 [project]
 name = "cfn-ci-helper"
-version = "2025.10.17-0"
+version = "2026.08.18.2"
 authors = [
     {name = "Chris Halbersma", email = "chris@halbersma.us" }
 ]
