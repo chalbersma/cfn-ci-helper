@@ -62,7 +62,10 @@ def get_argparse() -> argparse.ArgumentParser:
 
     return parser
 
-if __name__ == "__main__":
+def main():
+    """
+    Console entrypoint for deploy_cf.
+    """
 
     # Get my Arguments
     parser = get_argparse()
@@ -139,3 +142,6 @@ if __name__ == "__main__":
     if should_break is True:
         logger.error("One or more stacks had an abnormal response.")
         sys.exit(1)
+
+if __name__ == "__main__":
+    main()

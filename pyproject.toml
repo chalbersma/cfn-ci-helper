@@ -50,6 +50,7 @@ docs = [
 
 [tool.setuptools]
 packages = ["cfnStack"]
+py-modules = ["deploy_cf"]
 
 [project.scripts]
 "deploy_cf.py" = "deploy_cf:main"
