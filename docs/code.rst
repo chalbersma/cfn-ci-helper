@@ -14,13 +14,15 @@ Package
 Entry Scripts
 ***************
 
-``deploy_cf.py``
+.. _deploy_cf-cli:
+
+``deploy_cf``
 =================
 
 .. argparse::
     :filename: ../deploy_cf.py
     :func: get_argparse
-    :prog: deploy_cf.py
+    :prog: deploy_cf
 
 
 ``run_tests.py``
