@@ -3,6 +3,7 @@
 import unittest
 import logging
 import argparse
+import sys
 
 import utest
 
@@ -58,7 +59,7 @@ if __name__ == "__main__":
     runner = unittest.TextTestRunner()
 
     if args.just is None:
-        runner.run(all_suite)
+        result = runner.run(all_suite)
     else:
         if args.just not in utest.SOPTS.keys():
             raise ValueError("Test of {} not defined.".format(args.just))
@@ -66,4 +67,7 @@ if __name__ == "__main__":
         specific_test = utest.SOPTS[args.just]
 
         suite = unittest.defaultTestLoader.loadTestsFromTestCase(specific_test)
-        runner.run(suite)
+        result = runner.run(suite)
+
+    # Exit non-zero on failure, so CI notices
+    sys.exit(0 if result.wasSuccessful() else 1)

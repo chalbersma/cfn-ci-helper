@@ -177,6 +177,8 @@ web:
 
 That entry deploys the `web` stack into three accounts. The special profile name
 `default` is treated as "use the default credential chain" (no explicit profile).
+A stack with no `profiles:` at all uses `default`, which suits CI jobs that get
+their credentials from the environment (for example OIDC role assumption).
 
 To temporarily narrow a run to a subset of the configured profiles — without
 editing the config — use `-p` / `--only_profiles`. This is handy in CI when a
@@ -239,6 +241,16 @@ On the command line (single-stack mode) the same keywords work:
 deploy_cf -S ./templates/guardrails.yaml --profiles prod --regions all
 ```
 
+### Choosing regions at deploy time
+
+With `-d` or `-c`, `--regions` (repeatable) **replaces** each selected stack's
+configured `regions:`. This keeps the region out of the config, for example when
+a CI variable decides it:
+
+```bash
+deploy_cf -d infra/networking --regions "$AWS_REGION" --confirm
+```
+
 ## Tags
 
 Tags are applied to the CloudFormation stack itself (so they propagate to
@@ -260,9 +272,12 @@ web:
       Value: prod
 ```
 
-### Tags on the command line (single-stack mode)
+### Tags on the command line
 
-With `-S`, pass `--tags` one or more times using the compact `key:value` form:
+Pass `--tags` one or more times using the compact `key:value` form. Only the first
+`:` separates the key, so values may contain colons (URLs, ARNs). With `-d` or
+`-c`, command line tags are **added to** each stack's configured tags, replacing
+any configured tag with the same key.
 
 ```bash
 deploy_cf -S ./templates/web.yaml \
@@ -270,6 +285,14 @@ deploy_cf -S ./templates/web.yaml \
   --tags Team:platform \
   --tags CostCenter:4815 \
   --tags Environment:prod
+```
+
+`--tags-json` takes the same tags as JSON, either `{"Team": "platform"}` or
+`[{"Key": "Team", "Value": "platform"}]`. It is meant for a CI variable that holds
+an organization's tag list, so the list stays out of the repository:
+
+```bash
+deploy_cf -d infra/networking --tags-json "$ORG_TAGS" --confirm
 ```
 
 ### Applying "global" tags consistently
@@ -293,7 +316,9 @@ Tags also feed **dynamic stack names** — see below — so a tag like
 
 Supply CloudFormation parameters in config with the `ParameterKey`/`ParameterValue`
 shape, or at the command line with `--parameters key:value` (repeatable).
-Command-line parameters are merged into the stack's parameter set at deploy time.
+Command-line parameters are merged into the stack's parameter set at deploy time;
+one with the same key as a configured parameter replaces it. Only the first `:`
+separates the key, so values may contain colons.
 
 ```bash
 deploy_cf -S ./templates/web.yaml --profiles prod --regions us-east-1 \
@@ -336,7 +361,12 @@ deploy_cf -d infra/networking --stackdelete --confirm  # actually delete
 ### Picking specific stacks and verbosity
 
 - `-s` / `--stackname` (repeatable) restricts a category/config run to named
-  stacks instead of all of them.
+  stacks instead of all of them. A name that isn't configured is an error. Since
+  stacks have no dependency ordering, a pipeline that needs order runs one
+  `-s` per step.
+- `--wait-seconds` (default 1800) is how long to wait for an executed change set.
+  If it hasn't finished by then the row reads `Timed Out On Update` and the run
+  fails.
 - `-v` (repeatable, `-vvvv`) turns up logging from errors-only to full debug,
   including the AWS SDK.
 
@@ -356,7 +386,10 @@ Every run ends with a table, one row per stack × profile × region:
 | `f_triggered` | Whether the row represents a failure. |
 
 If any row fails, `deploy_cf` exits non-zero — which is exactly what you want a CI
-step to do.
+step to do. Failures include an invalid template or capability, a change set that
+CloudFormation rejects (`ChangeSet Failed`), a failed or timed-out execution, and a
+failed delete. A change set that failed only because nothing changed is reported
+as `No Pending Changes`, not as a failure.
 
 ## Command reference
 

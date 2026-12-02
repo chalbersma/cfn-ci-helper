@@ -1,6 +1,6 @@
 [project]
 name = "cfn-ci-helper"
-version = "2026.08.18.4"
+version = "2026.12.1.4"
 authors = [
     {name = "Chris Halbersma", email = "chris@halbersma.us" }
 ]
@@ -29,6 +29,7 @@ Repository = "https://github.com/chalbersma/cfn-ci-helper"
 dev = [
     "coverage>=7.8.2",
     "moto[all]>=5.1.14",
+    "pybritive>=2.3.2",
 ]
 docs = [
     "sphinx>=7.4.7",

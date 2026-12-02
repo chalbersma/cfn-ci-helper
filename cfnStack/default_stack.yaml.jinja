@@ -1,7 +1,7 @@
 ---
 default:
   file: {{ filename }}
-  description: {{ description }}
+  description: {{ description|tojson }}
   dynamic_name: {{ dynamic_name|default("false", true) }}
   {% if capabilities|length > 0 %}
   capabilities:
@@ -12,15 +12,15 @@ default:
   {% if tags|length > 0 -%}
   tags:
     {% for tag_full in tags -%}
-    - Key: {{ tag_full.split(":")[0] }}
-      Value: {{ tag_full.split(":")[1] }}
+    - Key: {{ tag_full.Key|tojson }}
+      Value: {{ tag_full.Value|tojson }}
     {% endfor %}
   {% endif %}
   {% if parameters|length > 0 -%}
   parameters:
     {% for param_full in parameters %}
-    - ParameterKey: {{ param_full.split(":")[0] }}
-      ParameterValue: {{ param_full.split(":")[1] }}
+    - ParameterKey: {{ param_full.Key|tojson }}
+      ParameterValue: {{ param_full.Value|tojson }}
     {% endfor %}
   {%- endif %}
   regions:

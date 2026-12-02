@@ -44,8 +44,10 @@ class ActionParser:
         self.only_profiles = only_profiles
         self.profiles = profiles
         self.dynamic_tags = dynamic_tags
+        self.tags = self.parse_tags()
         self.live_add = self.parse_params()
         self.category_dir = category
+        self.single_stack = stack is not None
         self.all_category_configs = self.determine_category_configs(category, config, stack)
 
         self.wanted_stacks = self.filter_wanted_stacks()
@@ -66,7 +68,26 @@ class ActionParser:
 
         return live_add
 
+    def parse_tags(self) -> list[dict]:
+        """
+        Command line tags as CloudFormation Key/Value dicts. Strings are split on the first ":" only, so
+        values may contain colons. A later tag with the same key replaces an earlier one.
+        """
 
+        tags = dict()
+
+        for tag in self.dynamic_tags:
+            if isinstance(tag, str):
+                if ":" not in tag:
+                    self.logger.error("Tag {} is not in key:value form.".format(tag))
+                    self.errors["tags"] = "Tag {} is not in key:value form.".format(tag)
+                    continue
+                tag_key, tag_val = tag.split(":", 1)
+                tags[tag_key] = tag_val
+            elif isinstance(tag, dict):
+                tags[tag["Key"]] = tag["Value"]
+
+        return [{"Key": k, "Value": v} for k, v in tags.items()]
 
     def determine_category_configs(self, category, config, stack) -> dict:
 
@@ -76,9 +97,10 @@ class ActionParser:
             if os.path.isdir(category) is False:
                 self.logger.error("Unable to Find Cateogry Directory : {}".format(category))
                 self.errors["category"] = "Unable to Find Cateogry Directory : {}".format(category)
-            else:
-                self.logger.debug("Working in Category: {}".format(category))
-                config_file = os.path.join(category, "config.yaml")
+                return category_configs
+
+            self.logger.debug("Working in Category: {}".format(category))
+            config_file = os.path.join(category, "config.yaml")
 
             with open(config_file) as config_fobj:
                 category_configs = yaml.safe_load(config_fobj)
@@ -87,10 +109,11 @@ class ActionParser:
             if os.path.isfile(config) is False:
                 self.logger.error("Unable to Find Configuration File : {}".format(config))
                 self.errors["config"] = "Unable to Find Configuration File : {}".format(config)
-            else:
-                self.logger.debug("Categories not in Use in a direct yaml config : {}.".format(config))
-                config_file = config
-            with open(config_file) as config_fobj:
+                return category_configs
+
+            self.logger.debug("Categories not in Use in a direct yaml config : {}.".format(config))
+
+            with open(config) as config_fobj:
                 category_configs = yaml.safe_load(config_fobj)
 
         elif stack is not None:
@@ -104,8 +127,8 @@ class ActionParser:
                                    description=self.description,
                                    capabilities=self.capabilities,
                                    parameters=
-                                    ["{}:{}".format(k, v) for k, v in self.live_add["parameters"].items()],
-                                   tags=self.dynamic_tags)
+                                    [{"Key": k, "Value": v} for k, v in self.live_add["parameters"].items()],
+                                   tags=self.tags)
 
                 if len(self.profiles) == 0:
                     render_data["profiles"] = ["default"]
@@ -147,12 +170,12 @@ class ActionParser:
 
             wanted_stacks = [stack for stack in self.stackname if stack in self.all_category_configs.keys()]
 
-            missing_stacks = [mstack for mstack in self.stackname if mstack not in self.category_configs.keys()]
+            missing_stacks = [mstack for mstack in self.stackname if mstack not in self.all_category_configs.keys()]
 
             if len(missing_stacks) > 0:
                 self.logger.error(
-                    "Requested Stack(s) {} not requested configured in category {}".format(",".join(missing_stacks),
-                                                                                           self.category))
+                    "Requested Stack(s) {} not configured in category {}".format(",".join(missing_stacks),
+                                                                                 self.category_dir))
 
                 self.errors["stacks"] = "Missing Stack(s): {}".format(" , ".join(missing_stacks))
 
@@ -165,7 +188,14 @@ class ActionParser:
 
         for wstack in self.wanted_stacks:
 
-            this_config = self.all_category_configs[wstack]
+            # A copy, so command line overrides don't leak between stacks
+            this_config = dict(self.all_category_configs[wstack])
+
+            if self.single_stack is False and len(self.tags) > 0:
+                # Command line tags are added to (and override) the configured ones
+                merged_tags = {x["Key"]: x["Value"] for x in this_config.get("tags", list())}
+                merged_tags.update({x["Key"]: x["Value"] for x in self.tags})
+                this_config["tags"] = [{"Key": k, "Value": v} for k, v in merged_tags.items()]
 
             if self.category_dir is not None:
                 # Front with Path
@@ -177,20 +207,27 @@ class ActionParser:
             with open(this_config_file, "r") as stack_config_file_obj:
                 stack_config_json = stack_config_file_obj.read()
 
+            # Without profiles, use the default credential chain (e.g. AWS_PROFILE or OIDC credentials in CI)
+            configured_profiles = this_config.get("profiles", ["default"])
+
             if len(self.only_profiles) == 0:
 
-                wprofiles = self.all_category_configs[wstack]["profiles"]
+                wprofiles = configured_profiles
             else:
 
-                wprofiles = [prof for prof in self.only_profiles if prof in self.all_category_configs[wstack]["profiles"]]
+                wprofiles = [prof for prof in self.only_profiles if prof in configured_profiles]
 
-                mprofiles = [prof for prof in self.only_profiles if prof not in self.all_category_configs[wstack]["profiles"]]
+                mprofiles = [prof for prof in self.only_profiles if prof not in configured_profiles]
 
                 if len(mprofiles) > 0:
                     self.logger.error("{} missing requested profiles {}.".format(wstack, ",".join(mprofiles)))
                     self.errors["mprofile"] = "{} missing requested profiles {}.".format(wstack, ",".join(mprofiles))
 
-            wregions = this_config.get("regions", [self._default_region])
+            if self.single_stack is False and len(self.regions) > 0:
+                # Command line regions replace the configured ones
+                wregions = self.regions
+            else:
+                wregions = this_config.get("regions", [self._default_region])
 
             if isinstance(wregions, str) and wregions.startswith("all"):
                 wregions = [wregions]
