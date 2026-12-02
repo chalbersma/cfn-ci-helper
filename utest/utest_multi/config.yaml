@@ -1,0 +1,19 @@
+---
+first:
+  file: ../example_stack_params-moto.json
+  description: First of two stacks
+  tags:
+    - Key: Team
+      Value: config
+    - Key: Keep
+      Value: "yes"
+  parameters:
+    - ParameterKey: ThingA
+      ParameterValue: configured
+    - ParameterKey: ThingB
+      ParameterValue: b
+  regions:
+    - us-east-1
+second:
+  file: ../example_stack_params-moto.json
+  description: Second of two stacks

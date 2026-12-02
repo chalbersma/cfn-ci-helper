@@ -11,11 +11,15 @@ from botocore.exceptions import ClientError
 
 class ProcessStack:
     _timeout = 180
+    _execute_timeout = 1800
     _region = "us-west-2"
+    # A change set that failed only because there was nothing to change
+    _no_change_reasons = ("didn't contain changes", "No updates are to be performed")
     _valid_capabilities = ["CAPABILITY_IAM", "CAPABILITY_NAMED_IAM", "CAPABILITY_AUTO_EXPAND"]
 
     def __init__(self, stack_config, confirm=False,
                  timeout=_timeout, region=_region,
+                 execute_timeout=_execute_timeout,
                  **kwargs):
 
         self.logger = logging.getLogger("ProcessStack")
@@ -33,6 +37,8 @@ class ProcessStack:
 
         self.confirm = confirm
         self.timeout = timeout
+        # How long to wait for an executed change set (an EKS cluster can take 15 minutes)
+        self.execute_timeout = execute_timeout
 
         self.go = True
 
@@ -107,8 +113,9 @@ class ProcessStack:
                     this_param = {"ParameterKey": k,
                                   "ParameterValue": v}
 
-                    if "parameters" not in self.stack_cfg.keys():
-                        self.stack_cfg["parameters"] = list()
+                    # A live parameter replaces a configured one with the same key (no duplicates)
+                    self.stack_cfg["parameters"] = [x for x in self.stack_cfg.get("parameters", list())
+                                                    if x["ParameterKey"] != k]
 
                     self.logger.debug("{} Added Live Parameter {} to Stack".format(self.lname, k))
                     self.stack_cfg["parameters"].append(this_param)
@@ -246,7 +253,7 @@ class ProcessStack:
 
             if self.valiedate_capabilities() is False:
                 self.return_status["stack_valid"] = "Invalid (Capabilities)"
-                self.return_status["fail"] = "yes"
+                self.return_status["fail"] = True
                 self.go = False
             else:
 
@@ -361,6 +368,15 @@ class ProcessStack:
 
             changeset_info = self.cf_client.describe_change_set(ChangeSetName=changeset_ident["Id"])
 
+            if changeset_info["Status"] == "FAILED":
+                status_reason = changeset_info.get("StatusReason", "")
+                if not any(reason in status_reason for reason in self._no_change_reasons):
+                    self.logger.error("{} Changeset failed : {}".format(self.lname, status_reason))
+                    self.return_status["changes"] = "ChangeSet Failed"
+                    self.return_status["fail"] = True
+                    self.go = False
+                    return
+
             pending_change = len(changeset_info["Changes"])
             if cstype == "CREATE":
                 pending_change += 1
@@ -390,9 +406,11 @@ class ProcessStack:
             self.logger.info("{} : Executing {} Changes".format(self.lname, pending_change))
             self.cf_client.execute_change_set(ChangeSetName=changeset_ident["Id"])
 
-            max_utime = int(time.time()) + (self.timeout * 2)
+            max_utime = int(time.time()) + self.execute_timeout
 
+            # Stays a failure unless the execution is seen to complete
             self.return_status["action"] = "Timed Out On Update"
+            self.return_status["fail"] = True
 
             while int(time.time()) < max_utime:
                 changeset_info = self.cf_client.describe_change_set(ChangeSetName=changeset_ident["Id"])
@@ -401,6 +419,7 @@ class ProcessStack:
                 if execution_status == "EXECUTE_COMPLETE":
                     self.logger.info("{} : {} Changes Successfull".format(self.lname, pending_change))
                     self.return_status["action"] = "UPDATE SUCCESS"
+                    self.return_status["fail"] = False
                     break
 
                 if execution_status in ("EXECUTE_FAILED", "OBSOLETE", "UNAVAILABLE"):
@@ -421,6 +440,7 @@ class ProcessStack:
                 except Exception as delete_error:
                     self.logger.error("Unable to Delete Stack with Error : {}".format(delete_error))
                     self.return_status["action"] = "Delete Failure"
+                    self.return_status["fail"] = True
 
                 else:
                     self.return_status["action"] = "Deleted"

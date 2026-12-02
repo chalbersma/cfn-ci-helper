@@ -44,16 +44,20 @@ def get_argparse() -> argparse.ArgumentParser:
                         default="No Description Given")
     parser.add_argument("--capabilities", help="If using -S what capabilities should go with the stack", default=[],
                         action="append")
-    parser.add_argument("--regions", help="If using -S what regions should this deploy too", default=[],
-                        action="append")
-    parser.add_argument("--tags", help="If using -S what tags specified as tag:value to use", default=[],
-                        action="append")
+    parser.add_argument("--regions", help="Regions to deploy to. With -d/-c these replace each stack's configured regions.",
+                        default=[], action="append")
+    parser.add_argument("--tags", help="Tags specified as tag:value to use. With -d/-c these are added to (and override) "
+                                       "each stack's configured tags.", default=[], action="append")
+    parser.add_argument("--tags-json", help="Tags as JSON, either {\"key\": \"value\"} or [{\"Key\": ..., \"Value\": ...}]; "
+                                            "applied like --tags (handy for a CI variable).", default=None)
     parser.add_argument("--parameters", help="Parameters specified as param:value to use.", default=[],
                         action="append")
     parser.add_argument("--profiles", help="If using -S what profiles this should be deployed to.", default=[],
                         action="append")
 
     parser.add_argument("-D", "--stackdelete", help="Delete the Specified (Stacks)", default=False, action="store_true")
+    parser.add_argument("--wait-seconds", help="How long to wait for an executed change set before failing (default: %(default)s)",
+                        default=cfnStack.ProcessStack._execute_timeout, type=int)
 
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("-d", "--category", help="Which Cateogry to Choose from (directory)", default=None)
@@ -61,6 +65,28 @@ def get_argparse() -> argparse.ArgumentParser:
     group.add_argument("-S", "--stack", help="Specify a single Stack file deploy", default=None)
 
     return parser
+
+def parse_tags_json(tags_json: str|None) -> list[dict]:
+    """
+    Parse --tags-json into Key/Value dicts.
+
+    :param tags_json: A JSON object of key: value, or a list of {"Key": ..., "Value": ...}
+    :return: Tags
+    :rtype: list[dict]
+    """
+
+    if tags_json is None:
+        return []
+
+    parsed = json.loads(tags_json)
+
+    if isinstance(parsed, dict):
+        return [{"Key": str(k), "Value": str(v)} for k, v in parsed.items()]
+
+    if isinstance(parsed, list) and all(isinstance(x, dict) and {"Key", "Value"} <= x.keys() for x in parsed):
+        return [{"Key": str(x["Key"]), "Value": str(x["Value"])} for x in parsed]
+
+    raise ValueError("--tags-json must be an object or a list of {\"Key\": ..., \"Value\": ...}")
 
 def main():
     """
@@ -98,6 +124,11 @@ def main():
 
     logger = logging.getLogger("deploy_cf")
 
+    try:
+        json_tags = parse_tags_json(args.tags_json)
+    except ValueError as tags_error:
+        parser.error("--tags-json: {}".format(tags_error))
+
     action_obj = cfnStack.ActionParser(
         only_profiles = args.only_profiles,
         stackname = args.stackname,
@@ -107,7 +138,7 @@ def main():
         description = args.description,
         regions = args.regions,
         capabilities = args.capabilities,
-        dynamic_tags = args.tags,
+        dynamic_tags = args.tags + json_tags,
         parameters = args.parameters,
         profiles = args.profiles,
         delete = args.stackdelete
@@ -130,6 +161,7 @@ def main():
     for action_tuple in action_obj.action_stacks:
         this_result = cfnStack.ProcessStack(action_tuple,
                                             confirm=args.confirm,
+                                            execute_timeout=args.wait_seconds,
                                             live_add=action_obj.live_add)
 
         if this_result.return_status["fail"] is True:
